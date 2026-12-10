@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NFC Scanner</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; padding: 24px; max-width: 420px; margin: auto; }
+    .box { margin-bottom: 18px; text-align: left; }
+    label { display: block; font-size: 14px; font-weight: bold; margin-bottom: 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 12px; font-size: 14px; border: 1px solid #ccc; border-radius: 8px; }
+    button { font-size: 18px; padding: 16px 24px; border: none; border-radius: 12px; background: #1a73e8; color: white; width: 100%; cursor: pointer; }
+    button:disabled { background: #34a853; }
+    #status { margin-top: 20px; font-size: 15px; line-height: 1.4; }
+    #log { margin-top: 20px; text-align: left; background: #f8f9fa; padding: 12px; border-radius: 8px; border: 1px solid #e0e0e0; }
+    ul { padding-left: 18px; margin: 8px 0 0; }
+  </style>
+</head>
+<body>
+  <h2>NFC zu Google Sheets</h2>
+
+  <div class="box">
+    <label for="scriptUrl">Google Apps Script URL (/exec):</label>
+    <input type="url" id="scriptUrl" placeholder="https://script.google.com/macros/s/.../exec" oninput="saveUrlToStorage()">
+  </div>
+
+  <button id="btn" onclick="startScan()">NFC-Scanner starten</button>
+  <div id="status">Bereit. URL eintragen und Scanner starten.</div>
+
+  <div id="log">
+    <strong>Letzte Scans:</strong>
+    <ul id="list"></ul>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'nfc_sheets_script_url';
+    const urlInput = document.getElementById('scriptUrl');
+
+    // Gespeicherte URL beim Laden wieder einfüllen
+    window.addEventListener('DOMContentLoaded', () => {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        urlInput.value = saved;
+      }
+    });
+
+    function saveUrlToStorage() {
+      localStorage.setItem(STORAGE_KEY, urlInput.value.trim());
+    }
+
+    async function startScan() {
+      const btn = document.getElementById('btn');
+      const status = document.getElementById('status');
+      const list = document.getElementById('list');
+      const targetUrl = urlInput.value.trim();
+
+      if (!targetUrl || !targetUrl.startsWith('https://script.google.com/')) {
+        status.innerText = 'Bitte zuerst eine gültige Google-Apps-Script-URL (https://script.google.com/.../exec) eingeben.';
+        return;
+      }
+
+      if (!('NDEFReader' in window)) {
+        status.innerText = 'Fehler: Web NFC wird nur in Chrome unter Android unterstützt.';
+        return;
+      }
+
+      try {
+        const ndef = new NDEFReader();
+        await ndef.scan();
+        btn.disabled = true;
+        btn.innerText = 'Scanner aktiv – Tag anhalten';
+        status.innerText = 'Halte jetzt NFC-Tags an die Rückseite des Pixel 9...';
+
+        ndef.onreading = async ({ serialNumber }) => {
+          const uid = serialNumber || 'UNBEKANNT';
+          const currentUrl = urlInput.value.trim();
+          status.innerText = 'Sende ' + uid + '...';
+
+          try {
+            await fetch(currentUrl, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ uid: uid })
+            });
+
+            status.innerText = 'Gespeichert: ' + uid + ' – bereit für nächsten Tag!';
+            const li = document.createElement('li');
+            li.textContent = new Date().toLocaleTimeString() + ' – ' + uid;
+            list.prepend(li);
+          } catch (sendErr) {
+            status.innerText = 'Fehler beim Senden: ' + sendErr.message;
+          }
+        };
+      } catch (err) {
+        status.innerText = 'Fehler beim Starten: ' + err.message;
+      }
+    }
+  </script>
+</body>
+</html>
