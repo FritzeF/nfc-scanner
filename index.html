@@ -10,7 +10,7 @@
     label { display: block; font-size: 14px; font-weight: bold; margin-bottom: 6px; }
     input { width: 100%; box-sizing: border-box; padding: 12px; font-size: 14px; border: 1px solid #ccc; border-radius: 8px; }
     button { font-size: 18px; padding: 16px 24px; border: none; border-radius: 12px; background: #1a73e8; color: white; width: 100%; cursor: pointer; }
-    button:disabled { background: #34a853; }
+    button.active { background: #d93025; }
     #status { margin-top: 20px; font-size: 15px; line-height: 1.4; }
     #log { margin-top: 20px; text-align: left; background: #f8f9fa; padding: 12px; border-radius: 8px; border: 1px solid #e0e0e0; }
     ul { padding-left: 18px; margin: 8px 0 0; }
@@ -24,7 +24,7 @@
     <input type="url" id="scriptUrl" placeholder="https://script.google.com/macros/s/.../exec" oninput="saveUrlToStorage()">
   </div>
 
-  <button id="btn" onclick="startScan()">NFC-Scanner starten</button>
+  <button id="btn" onclick="toggleScan()">NFC-Scanner starten</button>
   <div id="status">Bereit. URL eintragen und Scanner starten.</div>
 
   <div id="log">
@@ -35,25 +35,34 @@
   <script>
     const STORAGE_KEY = 'nfc_sheets_script_url';
     const urlInput = document.getElementById('scriptUrl');
+    const btn = document.getElementById('btn');
+    const status = document.getElementById('status');
+    const list = document.getElementById('list');
 
-    // Gespeicherte URL beim Laden wieder einfüllen
+    let abortController = null;
+
     window.addEventListener('DOMContentLoaded', () => {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        urlInput.value = saved;
-      }
+      if (saved) urlInput.value = saved;
     });
 
     function saveUrlToStorage() {
       localStorage.setItem(STORAGE_KEY, urlInput.value.trim());
     }
 
-    async function startScan() {
-      const btn = document.getElementById('btn');
-      const status = document.getElementById('status');
-      const list = document.getElementById('list');
-      const targetUrl = urlInput.value.trim();
+    async function toggleScan() {
+      // Falls Scanner läuft -> stoppen
+      if (abortController) {
+        abortController.abort();
+        abortController = null;
+        btn.classList.remove('active');
+        btn.innerText = 'NFC-Scanner starten';
+        status.innerText = 'Scanner gestoppt.';
+        return;
+      }
 
+      // Falls Scanner aus ist -> starten
+      const targetUrl = urlInput.value.trim();
       if (!targetUrl || !targetUrl.startsWith('https://script.google.com/')) {
         status.innerText = 'Bitte zuerst eine gültige Google-Apps-Script-URL (https://script.google.com/.../exec) eingeben.';
         return;
@@ -65,11 +74,13 @@
       }
 
       try {
+        abortController = new AbortController();
         const ndef = new NDEFReader();
-        await ndef.scan();
-        btn.disabled = true;
-        btn.innerText = 'Scanner aktiv – Tag anhalten';
-        status.innerText = 'Halte jetzt NFC-Tags an die Rückseite des Pixel 9...';
+        await ndef.scan({ signal: abortController.signal });
+
+        btn.classList.add('active');
+        btn.innerText = 'NFC-Scanner stoppen';
+        status.innerText = 'Scanner aktiv – halte NFC-Tags an die Antenne...';
 
         ndef.onreading = async ({ serialNumber }) => {
           const uid = serialNumber || 'UNBEKANNT';
@@ -93,7 +104,12 @@
           }
         };
       } catch (err) {
-        status.innerText = 'Fehler beim Starten: ' + err.message;
+        abortController = null;
+        btn.classList.remove('active');
+        btn.innerText = 'NFC-Scanner starten';
+        if (err.name !== 'AbortError') {
+          status.innerText = 'Fehler beim Starten: ' + err.message;
+        }
       }
     }
   </script>
